@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#07080c">
-<title>LB v5.5 · 전투 한 턴 · 바로 입력</title>
+<title>LB v5.6 · 전투 한 턴 · 타격 흔들림</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#07080c;color:#fff;overscroll-behavior:none;touch-action:none;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
@@ -159,6 +159,8 @@ body #hint{color:var(--holo);text-shadow:0 0 6px rgba(var(--frame-rgb),.5),0 0 2
 body #hint{left:50%;right:auto;transform:translateX(-50%);max-width:calc(100vw - 24px);width:max-content;padding:5px 12px;border-radius:3px;line-height:1.35;
   background:rgba(4,12,20,.86);box-shadow:0 0 0 1px rgba(var(--frame-rgb),.42),0 0 10px rgba(var(--frame-rgb),.2)}
 body #hint:empty{display:none}
+/* v5.6: 내 피격 때 화면 가장자리 붉은 비네트(짧고 약하게). 클릭 통과 */
+#vig56{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 50%,rgba(255,40,30,0) 55%,rgba(255,40,30,.55) 85%,rgba(170,0,0,.85) 100%)}
 </style>
 </head>
 <body>
@@ -189,7 +191,10 @@ body #hint:empty{display:none}
     <div class="seg" data-o="timing"><button data-v="1" class="on">주사위 실루엣</button><button data-v="0">원</button></div></div>
   <div class="row"><div class="lab"><span>실패 주사위 깨짐</span></div>
     <div class="seg" data-o="shatter"><button data-v="1" class="on">켬</button><button data-v="0">크랙만</button></div></div>
+  <div class="row"><div class="lab"><span>화면 흔들림</span></div>
+    <div class="seg" data-o="shake"><button data-v="1" class="on">켬</button><button data-v="0">끔</button></div></div>
 </div>
+<div id="vig56"></div>
 <div id="band"></div><button id="again" hidden>다시</button><pre id="dbg" hidden></pre>
 <div id="side"><button data-s="atk" class="on">공격</button><button data-s="def">방어</button></div>
 <div id="foe"></div>
@@ -1131,6 +1136,7 @@ function render3D(now,rdt){if(!USE3D)return;
       if(over<=0){if(over<-60&&room<-0){apply(0,1.02);continue;}if(over<-60)seq3.camDZ=Math.max(0,(seq3.camDZ||0)-rdt*0.6);break;}
       if(room-over<0&&(seq3.camZm||1)<TUNE53.ZOOM_MAX)apply(0,1.04);   // 위아래 모두 모자라면 물러남
       else apply(Math.min(3,over*0.012+0.02),1);}}
+  __VPH=VP;VP=shakeVP(VP);window.__vpShk=VP!==__VPH;   // v5.6: 카메라 보간·맞춤이 모두 끝난 뒤 흔들림을 더함(보간에 먹히지 않음)
   gl.viewport(0,0,glc.width,glc.height);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   // v4.12 디오라마: 바깥 나무 테이블 → 받침 윗면(깊이 기록: 받침 뒤 단면이 윗면을 뚫고 보이지 않게)
@@ -1319,7 +1325,7 @@ const DIFF={
 };
 // 숨은 판정 데이터: 오팔 · 굴절 광선 → 갈고리 짐승 (v1~v3와 같음)
 const ATK={atk:4,acc:5,pow:5,pen:1,cd:2}, TGT={agi:3,tou:3,hp:8,sv:6,inv:0,df:2};
-const OPT={P:50,mode:1,penalty:0,direct:0,stage2:1,shatter:1,timing:TUNE53.TIMING};
+const OPT={P:50,mode:1,penalty:0,direct:0,stage2:1,shatter:1,timing:TUNE53.TIMING,shake:1};
 // v4.6 방어 모드: 갈고리 짐승(갈고리: 타수 3·위력 4·관통 0, 명중 4, 치명 피해 1) → 오팔(민첩 4·견고함 2·체력 8·장갑 6+·보호막 4+·방어 수 2)
 // 근거: LBCombatGameMode.cpp 110·123·127행, characters/opal.md 144·146행, combat-resolution-v2.md 144~158행
 let SIDE='atk',FOE=null;
@@ -1449,7 +1455,39 @@ function updCam(dt,now){
   cam.zoom+=(cam.zoomT-cam.zoom)*Math.min(1,dt*4);
   const s=cam.trauma*cam.trauma,L=TUNE.SHAKE_LEVEL,t=now/1000;
   const x=TUNE.SHAKE_PX[L]*s*nz(t,cam.seed),y=TUNE.SHAKE_PX[L]*s*nz(t,cam.seed+40),r=TUNE.SHAKE_ROT[L]*s*nz(t,cam.seed+80);
-  scene.style.transform=`translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${r.toFixed(3)}deg) scale(${(cam.zoom+cam.punch).toFixed(4)})`;}
+  scene.style.transform=(SHAKE56.ON&&USE3D)?`scale(${(cam.zoom+cam.punch).toFixed(4)})`   // v5.6: 화면(HUD 포함) 흔들기 대신 3D 카메라만 흔듦(아래 SK56)
+    :`translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${r.toFixed(3)}deg) scale(${(cam.zoom+cam.punch).toFixed(4)})`;}
+// ================= v5.6 타격 화면 흔들림 (요청서 24) — 값은 모두 임시 =================
+const SHAKE56={
+  ON:true,              // 전체 스위치(설정 패널 "화면 흔들림"과 별개인 코드 스위치)
+  PX_MAX:18, ROLL_MAX:3.0,   // trauma=1일 때 화면 이동(px) · 회전(도). 세기 = trauma² × 이 값 (노이즈라 실제 최대는 이 값의 약 0.5~0.9배)
+  DECAY:2.7,            // trauma 감쇠(초당). 일반 ≈0.12초, 치명 ≈0.25초 뒤 1px 아래로
+  HIT:[0.60,0.90],      // 한 발 trauma [일반, 치명] → 화면 측정 약 5px / 11px · 치명 roll 약 1.2°
+  STACK:0.05, CAP:0.80, // 연타 k번째마다 +STACK, 상한 CAP(약 11.5px)
+  LAST:0.18,            // 마지막 타격 덧붙임(한 번 더 크게 튕김)
+  BLOCK:0.40,           // 방패에 막힘(챙): 방향 밀림 없이 떨림만, 약 1px
+  KO:1.0, KO_DECAY:1.9, KO_HITSTOP_MS:120,   // 격파 타격: 최대 + 천천히 가라앉음 + 히트스톱
+  DIR_K:1.0, NOISE_K:0.7, DIR_MS:90, // 타격 순간 맞는 방향으로 한 번 밀림(최대 = 세기 그대로) · 그 뒤 떨림 노이즈 비율 · 밀림이 되돌아오는 시간
+  FREQ:[21,17,13],      // 노이즈 빠르기 x · y · roll (Hz 근처)
+  VIG:0.55, VIG_MS:260}; // 내 피격 붉은 가장자리 최대 진하기 · 사라지는 시간
+const SK56={tr:0,dec:SHAKE56.DECAY,dir:[0,0],dirT:-1e9,vigT:-1e9,vigA:0,x:0,y:0,r:0,max:0,seed:Math.random()*100};let __VPH=null;
+const sk56On=()=>SHAKE56.ON&&OPT.shake!==0;
+// 타격 한 번: tr를 올리고(최소 base, 연타면 누적), 맞는 방향을 기록
+function shake56(base,o){if(!sk56On())return;o=o||{};const S=SHAKE56;
+  SK56.tr=Math.min(Math.max(o.cap||S.CAP,base),Math.max(SK56.tr,base)+(o.add||0));if(o.ko){SK56.tr=S.KO;SK56.dec=S.KO_DECAY;}else if(SK56.dec>S.DECAY&&SK56.tr<0.5)SK56.dec=S.DECAY;
+  if(o.dir){const l=Math.hypot(o.dir[0],o.dir[1])||1;SK56.dir=[o.dir[0]/l,o.dir[1]/l];SK56.dirT=performance.now();}
+  if(o.vig){SK56.vigT=performance.now();SK56.vigA=o.vig;}}
+function updShake56(dt,now){const S=SHAKE56;SK56.tr=Math.max(0,SK56.tr-SK56.dec*dt);if(SK56.tr<=0)SK56.dec=S.DECAY;
+  const s=SK56.tr*SK56.tr,t=now/1000*2*Math.PI/12.9,F=S.FREQ,a=S.PX_MAX*s,du=(now-SK56.dirT)/S.DIR_MS,dk=du<0||du>4?0:Math.exp(-du)*Math.cos(du*1.6);   // t: FREQ를 Hz로 쓰도록 nz(12.9 rad/s 기준)에 맞춤
+  SK56.x=a*(S.NOISE_K*nz(t*F[0],SK56.seed)+S.DIR_K*dk*SK56.dir[0]);
+  SK56.y=a*(S.NOISE_K*nz(t*F[1],SK56.seed+40)+S.DIR_K*dk*SK56.dir[1]);
+  SK56.r=S.ROLL_MAX*s*nz(t*F[2],SK56.seed+80);
+  if(!sk56On()){SK56.x=SK56.y=SK56.r=0;}
+  SK56.max=Math.max(SK56.max,Math.hypot(SK56.x,SK56.y));
+  const v=document.getElementById('vig56');if(v){const k=clamp(1-(now-SK56.vigT)/S.VIG_MS,0,1),o=(sk56On()?SK56.vigA*k*k:0).toFixed(3);if(v.style.opacity!==o)v.style.opacity=o;}}
+// 보간이 끝난 최종 VP에 화면 공간 이동·회전을 곱함(투영 뒤 = 카메라 보간에 먹히지 않음). HUD 위치(proj)는 흔들기 전 VPH를 씀
+function shakeVP(M){if(!SK56.x&&!SK56.y&&!SK56.r)return M;const a=SK56.r*Math.PI/180,c=Math.cos(a),s=Math.sin(a),tx=2*SK56.x/W,ty=-2*SK56.y/H,o=new Float32Array(16);
+  for(let j=0;j<4;j++){const X=M[4*j],Y=M[4*j+1],Wc=M[4*j+3];o[4*j]=c*X-s*(H/W)*Y+tx*Wc;o[4*j+1]=s*(W/H)*X+c*Y+ty*Wc;o[4*j+2]=M[4*j+2];o[4*j+3]=Wc;}return o;}
 
 // ================= 효과 =================
 const parts=[],waves=[],cracks=[],labels=[];let bloom=0,bloomCol='255,210,90',desat=0;
@@ -1858,7 +1896,7 @@ function frame(now){const rdt=Math.min(50,now-lastT)/1000;
   if(phase==='run'&&now-G.t0>=G.T)timeoutRun(now);
   if(phase==='air')updAir(now);
   updDice(now,gdt,rdt);if(window.btUpdate)btUpdate(rdt,now);
-  draw(now);render3D(now,rdt);
+  draw(now);updShake56(rdt,now);__VPH=null;render3D(now,rdt);if(__VPH)VP=__VPH;   // v5.6: 흔들린 VP는 3D 그리기에만, 그 뒤 HUD용 VP로 되돌림
   if(fpsLog)fpsLog.push(rdt*1000);
   requestAnimationFrame(frame);}
 
@@ -2154,7 +2192,7 @@ function btBolt(att,e,k,n,dn,dc,sh){const T=TUNE70,tg=att==='me'?'foe':'me',tk=e
   else PC.foe.an.push({ty:'lunge',t0:BT.t,dur:120,amp:0.12,h:0.3});
   at(T.BOLT_MS,()=>e.g?btBlock(e.g,sh,tk):btImpact(tg,tk,tk.crit?dc:dn,k,last));}
 function btBlock(g,sh,a){const c=a.crit,big=g.s.length>1||c,[x,y]=tokPos(sh[g.s[0]]);a.st='gone';g.s.forEach(si=>sh[si].st='gone');window.__v5clash=(window.__v5clash||0)+1;
-  SFX.ching(big);SFX.shatter();addTrauma(big?0.10:0.06);kick(big?0.04:0.025);hitstopUntil=Math.max(hitstopUntil,performance.now()+(big?60:35));   // 챙 + 튕겨 깨짐
+  SFX.ching(big);SFX.shatter();addTrauma(big?0.10:0.06);kick(big?0.04:0.025);shake56(SHAKE56.BLOCK*(big?1.15:1));hitstopUntil=Math.max(hitstopUntil,performance.now()+(big?60:35));   // 챙 + 튕겨 깨짐 (v5.6: 아주 약한 흔들림)
   burst(x,y,big?30:18,c?PAL.crit:['#ffffff','#dfe6f0','#9aa4b4','#cfe6ff'],big?420:300,{size:1,g:300});wave(x,y,big?54:38,0.24,c?'255,211,74':'220,235,255',3);
   BT.cur.hits.push('막음'+(c?'치명':'일반'));}
 function btImpact(tg,tk,dmg,k,last){const T=TUNE70,c=!!tk.crit,ci=c?1:0,p=PC[tg],P=hitPt(tg),s=proj(P),before=BT.hp[tg];tk.st='gone';
@@ -2163,6 +2201,9 @@ function btImpact(tg,tk,dmg,k,last){const T=TUNE70,c=!!tk.crit,ci=c?1:0,p=PC[tg]
   p.an.push({ty:'hit',t0:BT.t,dur:c?440:300,amp:T.TILT_HIT[ci],sh:TUNE60.SHAKE[ci]});
   hitstopUntil=Math.max(hitstopUntil,performance.now()+T.HITSTOP_MS[ci]);
   addTrauma(last?T.TRAUMA_LAST+(c?0.12:0):T.TRAUMA[ci]*(1+k*T.TRAUMA_GROW));kick(last?(c?0.11:0.08):(c?0.06:0.03));
+  {const S=SHAKE56,ko=BT.hp[tg]===0,q=proj(hitPt(tg==='me'?'foe':'me'));   // v5.6 흔들림: 맞는 쪽으로 밀리는 방향(공격자 → 피격자)
+   shake56(S.HIT[ci],{add:k*S.STACK+(last?S.LAST:0),cap:last?0.95:S.CAP,ko,dir:[s[0]-q[0],s[1]-q[1]],vig:tg==='me'?S.VIG*(c||last?1:0.6):0});
+   if(ko&&sk56On())hitstopUntil=Math.max(hitstopUntil,performance.now()+S.KO_HITSTOP_MS);}
   if(c){bloom=Math.max(bloom,0.5);bloomCol='255,200,80';}
   sfxHit(c,k);burst(s[0],s[1],c?44:16,c?PAL.crit:PAL.ok,c?560:300,{size:c?1.25:0.85,g:150});wave(s[0],s[1],c?80:40,0.28,c?'255,211,74':'230,240,255',c?4:2);
   sparks(P,c?20:8,c?[[1,0.85,0.4],[1,0.6,0.2],[1,1,0.8]]:[[1,1,1],[0.8,0.9,1],[1,0.9,0.8]],c?[2.5,6.5]:[1.5,4],1);
